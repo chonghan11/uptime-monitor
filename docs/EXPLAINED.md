@@ -80,7 +80,9 @@ internet -> load balancer (public) -> EC2 running two containers (public) -> RDS
 | NetworkPolicy | only the app may reach the database |
 
 - **GitOps (Argo CD):** Git is the source of truth and the cluster is made to match it.
-- **Kyverno policy:** refuses this image unless the pipeline signed it.
+- **Kyverno policy:** refuses this image unless the pipeline signed it. It checks Pods only: checking Deployments too made Kyverno rewrite their image name, so Argo CD never matched Git.
+- Argo CD retries a failed or repeated sync with growing delays, so a repair can take a few minutes.
+- Known limit: changing the web Service's port number by hand left Argo CD unable to sync (the old and new ports were merged into an invalid Service). Deleting the Service let it be recreated.
 - Known limit: the manifests deploy the `latest` tag, so Argo CD does not notice a new image. Next improvement: have the pipeline write the commit tag into `kustomization.yaml`.
 
 ## 7. Incidents (`docs/incidents/`)
@@ -92,7 +94,7 @@ Detect, fix, write down what happened, then fix the gap. The reports are blamele
 | Part | Status |
 |---|---|
 | App tests, Compose stack, Prometheus, Grafana dashboard loading, one outage drill | Run on a laptop |
-| Image scan, dependency scan | Run on a laptop |
+| GitHub Actions: tests, secret, dependency, code and image scans, signing | Passed on GitHub |
+| Kubernetes manifests, Argo CD sync and self-heal, signature policy (accept and refuse) | Run in a temporary k3s cluster |
 | Terraform | Validated only, never applied |
-| Kubernetes manifests | Run in a temporary k3s cluster |
-| GitHub Actions, gitleaks, CodeQL, signing, Argo CD, Kyverno, email alerts | Never run |
+| Email alerts | Never run |

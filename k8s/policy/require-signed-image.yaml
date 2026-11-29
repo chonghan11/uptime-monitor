@@ -1,23 +1,36 @@
-# Needs Kyverno installed. Rejects this project's image unless our GitHub pipeline signed it.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Needs Kyverno 1.17 or newer. Rejects this project's image unless our GitHub pipeline signed it.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
   name: require-signed-uptime-image
 spec:
+  validationActions: [Deny]
+  failurePolicy: Fail # if verification cannot run, refuse rather than allow
+  # Check Pods only. Kyverno pins the verified digest onto what it checks; doing that to
+  # Deployments would make them differ from Git, and Argo CD would never be in sync.
+  autogen:
+    podControllers:
+      controllers: []
   webhookConfiguration:
     timeoutSeconds: 30
-  rules:
-    - name: verify-signature
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-              namespaces: [uptime]
-      verifyImages:
-        - imageReferences: ["ghcr.io/chonghan11/uptime-monitor*"]
-          failureAction: Enforce
-          attestors:
-            - entries:
-                - keyless:
-                    subject: "https://github.com/chonghan11/uptime-monitor/.github/workflows/ci.yml@refs/heads/main"
-                    issuer: "https://token.actions.githubusercontent.com"
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: uptime}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "ghcr.io/chonghan11/uptime-monitor*"
+  attestors:
+    - name: pipeline
+      cosign:
+        keyless:
+          identities:
+            - subject: "https://github.com/chonghan11/uptime-monitor/.github/workflows/ci.yml@refs/heads/main"
+              issuer: "https://token.actions.githubusercontent.com"
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.pipeline])).all(count, count > 0)
+      message: This image was not signed by the project's pipeline.
