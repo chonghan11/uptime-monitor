@@ -1,0 +1,23 @@
+# Needs Kyverno installed. Rejects this project's image unless our GitHub pipeline signed it.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-signed-uptime-image
+spec:
+  webhookConfiguration:
+    timeoutSeconds: 30
+  rules:
+    - name: verify-signature
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [uptime]
+      verifyImages:
+        - imageReferences: ["ghcr.io/chonghan11/uptime-monitor*"]
+          failureAction: Enforce
+          attestors:
+            - entries:
+                - keyless:
+                    subject: "https://github.com/chonghan11/uptime-monitor/.github/workflows/ci.yml@refs/heads/main"
+                    issuer: "https://token.actions.githubusercontent.com"

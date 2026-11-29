@@ -1,0 +1,19 @@
+# GitOps: Argo CD makes the cluster match what is in Git. Needs the repository to exist on GitHub.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: uptime-monitor
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/chonghan11/uptime-monitor.git
+    targetRevision: main
+    path: k8s/base
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: uptime
+  syncPolicy:
+    automated:
+      prune: true # remove what was deleted from Git
+      selfHeal: true # undo manual changes in the cluster

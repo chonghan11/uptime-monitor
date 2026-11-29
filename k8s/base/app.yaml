@@ -1,0 +1,120 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: {app: web}
+  ports:
+    - port: 80
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  # No "replicas" here: the autoscaler below owns that number.
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web, part-of: uptime-monitor}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: web
+          image: uptime-monitor
+          ports:
+            - containerPort: 8000
+          env: &env
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: uptime-db, key: url}
+            - {name: MONITORS_FILE, value: /config/monitors.json}
+          readinessProbe: # failing: stop sending traffic
+            httpGet: {path: /readyz, port: 8000}
+            periodSeconds: 5
+          livenessProbe: # failing: restart the container
+            httpGet: {path: /healthz, port: 8000}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: &mounts
+            - {name: monitors, mountPath: /config, readOnly: true}
+      volumes: &volumes
+        - name: monitors
+          configMap: {name: monitors}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checker
+spec:
+  replicas: 1 # two checkers would record every check twice
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: checker}
+  template:
+    metadata:
+      labels: {app: checker, part-of: uptime-monitor}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: checker
+          image: uptime-monitor
+          command: ["python", "-m", "app.checker"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: uptime-db, key: url}
+            - {name: MONITORS_FILE, value: /config/monitors.json}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: monitors, mountPath: /config, readOnly: true}
+      volumes:
+        - name: monitors
+          configMap: {name: monitors}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+---
+# Keeps one web pod running while a node is drained.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: web}

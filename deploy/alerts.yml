@@ -1,0 +1,31 @@
+groups:
+  - name: uptime-monitor
+    rules:
+      - alert: SiteDown
+        expr: uptime_monitor_incident_open == 1
+        for: 0m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.monitor }} has an open incident"
+
+      # Monitoring the monitor: if the checker dies, no incident would ever open.
+      - alert: CheckerStalled
+        expr: time() - uptime_monitor_last_check_timestamp_seconds > 180
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "No check of {{ $labels.monitor }} for over 3 minutes"
+
+      - alert: StatusPageDown
+        expr: up{job="uptime-monitor"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Prometheus cannot scrape the web service"
+
+      - alert: SlowResponse
+        expr: avg_over_time(uptime_monitor_latency_seconds[5m]) > 2
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.monitor }} is slow"

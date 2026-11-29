@@ -1,0 +1,25 @@
+#!/bin/bash
+# Runs once when the server first boots. Log: /var/log/cloud-init-output.log
+set -euo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+
+mkdir -p /opt/uptime
+cat > /opt/uptime/monitors.json <<'MONITORS'
+${monitors}
+MONITORS
+
+# The password is fetched at boot with the server's IAM role; it is never written into user data.
+PASSWORD=$(aws ssm get-parameter --region ${region} --name ${parameter} --with-decryption --query Parameter.Value --output text)
+umask 077
+echo "DATABASE_URL=postgresql://uptime:$PASSWORD@${db_host}:5432/uptime?sslmode=require" > /opt/uptime/app.env
+
+run() {
+  local name=$1
+  shift
+  docker run -d --name "$name" --restart unless-stopped --env-file /opt/uptime/app.env \
+    -v /opt/uptime/monitors.json:/srv/monitors.json:ro "$@"
+}
+run web -p 8000:8000 ${image}
+run checker ${image} python -m app.checker

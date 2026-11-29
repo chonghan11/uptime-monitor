@@ -1,0 +1,9 @@
+# Same as base, but using the image built on this laptop.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/chonghan11/uptime-monitor
+    newName: uptime-monitor
+    newTag: local

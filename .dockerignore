@@ -1,0 +1,6 @@
+# Allow-list: only what the Dockerfile copies is sent to the build, so secrets cannot slip in.
+*
+!requirements.txt
+!monitors.json
+!app/
+**/__pycache__
